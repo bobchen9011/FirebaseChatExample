@@ -104,7 +104,6 @@ struct HomeView: View {
                     .padding(.top, 16)
                 }
             }
-            .navigationTitle("聊天用戶")
             .navigationBarTitleDisplayMode(.large)
             .onAppear {
                 loadUsers()

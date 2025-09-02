@@ -2,30 +2,7 @@ import SwiftUI
 import UIKit
 import AVFoundation
 
-// MARK: - 聊天室圖片選擇器 (已簡化為直接拍照)
-// 注意：此組件現在僅用於保持兼容性，實際功能已移至 ChatImagePickerController
-struct ChatImagePicker: View {
-    @Binding var isPresented: Bool
-    @Binding var selectedImage: UIImage?
-    @Binding var imageCaption: String
-    
-    let onSendImage: (UIImage, String) -> Void
-    
-    var body: some View {
-        // 此組件現在只顯示說明信息，實際功能已移至 ChatRoomView 直接調用 ChatImagePickerController
-        VStack {
-            Text("請使用聊天室中的相機和照片按鈕")
-                .font(.title2)
-                .padding()
-            
-            Button("關閉") {
-                isPresented = false
-            }
-            .padding()
-        }
-    }
-}
-
+// MARK: - 聊天專用的 ImagePicker (舊版已移除，只保留 ChatImagePickerController)
 
 // MARK: - 聊天專用的 ImagePicker
 struct ChatImagePickerController: UIViewControllerRepresentable {

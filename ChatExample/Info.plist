@@ -5,10 +5,19 @@
 	<key>CFBundleDisplayName</key>
 	<string>ChatExample</string>
 	<key>GIDClientID</key>
-	<string></string>
+	<string>248461432036-0bds9m0jfvda8tqcm9lvv4trbdoafquv.apps.googleusercontent.com</string>
 	<key>NSCameraUsageDescription</key>
 	<string>此應用程式需要存取相機來拍攝照片並在聊天中分享</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>此應用程式需要存取照片庫來選擇照片並在聊天中分享</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.248461432036-0bds9m0jfvda8tqcm9lvv4trbdoafquv</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>
