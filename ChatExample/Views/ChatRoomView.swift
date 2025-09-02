@@ -47,6 +47,13 @@ struct ChatRoomView: View {
     @State private var initialKeyboardHeight: CGFloat = 0
     @State private var dragStartLocation: CGPoint = .zero
     @State private var showTabBar = false
+    
+    // 圖片訊息相關狀態
+    @State private var selectedImage: UIImage?
+    @State private var shouldScrollToBottom = false
+    @State private var showPhotoButtons = false
+    @State private var showCameraInterface = false
+    @State private var showPhotoLibrary = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -102,16 +109,22 @@ struct ChatRoomView: View {
                 .onChange(of: messageVM.messages.count) { _ in
                     guard !messageVM.messages.isEmpty else { return }
                     if isInitialLoad {
-                        proxy.scrollTo("bottomSpacer", anchor: .bottom)
-                        isInitialLoad = false
+                        // 初始載入時立即滾動
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                            proxy.scrollTo("bottomSpacer", anchor: .bottom)
+                            isInitialLoad = false
+                        }
                         if let userId = authViewModel.currentUser?.id {
                             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                                 messageVM.markMessagesAsRead(chatId: chatId, currentUserId: userId)
                             }
                         }
                     } else {
-                        withAnimation(.easeOut(duration: 0.25)) {
-                            proxy.scrollTo("bottomSpacer", anchor: .bottom)
+                        // 新訊息時延遲滾動，確保內容渲染完成
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                            withAnimation(.easeOut(duration: 0.3)) {
+                                proxy.scrollTo("bottomSpacer", anchor: .bottom)
+                            }
                         }
                     }
                 }
@@ -119,6 +132,27 @@ struct ChatRoomView: View {
                     DispatchQueue.main.async {
                         if !messageVM.messages.isEmpty {
                             proxy.scrollTo("bottomSpacer", anchor: .bottom)
+                        }
+                    }
+                }
+                // 監聽圖片訊息狀態變化也需要滾動
+                .onChange(of: messageVM.messages.map { "\($0.id ?? "")-\($0.uploadStatus.rawValue)-\($0.imageUrl ?? "")" }) { _ in
+                    // 當圖片上傳狀態變化或獲得URL時，重新滾動確保圖片可見
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        if !messageVM.messages.isEmpty {
+                            withAnimation(.easeOut(duration: 0.3)) {
+                                proxy.scrollTo("bottomSpacer", anchor: .bottom)
+                            }
+                        }
+                    }
+                }
+                // 監聽圖片加載完成觸發的滾動
+                .onChange(of: shouldScrollToBottom) { _ in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        if !messageVM.messages.isEmpty {
+                            withAnimation(.easeOut(duration: 0.25)) {
+                                proxy.scrollTo("bottomSpacer", anchor: .bottom)
+                            }
                         }
                     }
                 }
@@ -171,20 +205,104 @@ struct ChatRoomView: View {
                 .background(Color.gray.opacity(0.3))
             
             HStack(alignment: .bottom, spacing: 8) {
+                // 左側按鈕區域
+                HStack(spacing: 8) {
+                    // 加號按鈕
+                    Button(action: {
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                            showPhotoButtons.toggle()
+                        }
+                    }) {
+                        ZStack {
+                            Circle()
+                                .fill(Color(.systemGray5))
+                                .frame(width: 36, height: 36)
+                            
+                            Image(systemName: showPhotoButtons ? "xmark" : "plus")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundColor(.gray)
+                                .rotationEffect(.degrees(showPhotoButtons ? 45 : 0))
+                        }
+                    }
+                    
+                    // 相機和照片按鈕 (橫向展開)
+                    if showPhotoButtons {
+                        HStack(spacing: 8) {
+                            // 相機按鈕
+                            Button(action: {
+                                showCameraInterface = true
+                                withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                                    showPhotoButtons = false
+                                }
+                            }) {
+                                ZStack {
+                                    Circle()
+                                        .fill(Color.blue.opacity(0.1))
+                                        .frame(width: 36, height: 36)
+                                    
+                                    Image(systemName: "camera.fill")
+                                        .font(.system(size: 18, weight: .medium))
+                                        .foregroundColor(.blue)
+                                }
+                            }
+                            
+                            // 照片按鈕
+                            Button(action: {
+                                showPhotoLibrary = true
+                                withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                                    showPhotoButtons = false
+                                }
+                            }) {
+                                ZStack {
+                                    Circle()
+                                        .fill(Color.green.opacity(0.1))
+                                        .frame(width: 36, height: 36)
+                                    
+                                    Image(systemName: "photo.on.rectangle.angled")
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundColor(.green)
+                                }
+                            }
+                        }
+                        .transition(.asymmetric(
+                            insertion: .scale.combined(with: .opacity).combined(with: .move(edge: .leading)),
+                            removal: .scale.combined(with: .opacity)
+                        ))
+                    }
+                }
+                
+                // 輸入框
                 TextField("輸入訊息...", text: $inputText, axis: .vertical)
                     .textFieldStyle(PlainTextFieldStyle())
                     .focused($isTextFieldFocused)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 20).fill(Color.gray.opacity(0.15)))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 20)
+                            .fill(Color(.systemGray6))
+                    )
                     .lineLimit(1...5)
+                    .onTapGesture {
+                        // 點擊輸入框時隱藏照片按鈕
+                        if showPhotoButtons {
+                            withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                                showPhotoButtons = false
+                            }
+                        }
+                    }
                 
+                // 發送按鈕
                 Button(action: send) {
-                    Image(systemName: "paperplane.circle.fill")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 30, height: 30)
-                        .foregroundColor(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .gray : .blue)
+                    ZStack {
+                        Circle()
+                            .fill(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 
+                                  Color(.systemGray4) : Color.blue)
+                            .frame(width: 32, height: 32)
+                        
+                        Image(systemName: "paperplane.fill")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(.white)
+                    }
                 }
                 .disabled(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -197,6 +315,29 @@ struct ChatRoomView: View {
                 .onChanged(handleDragChange)
                 .onEnded(handleDragEnd)
         )
+        // 自訂相機界面
+        .fullScreenCover(isPresented: $showCameraInterface) {
+            CustomCameraView(
+                isPresented: $showCameraInterface,
+                capturedImage: $selectedImage
+            )
+            .onDisappear {
+                if let image = selectedImage {
+                    sendImageMessage(image: image, caption: "")
+                    selectedImage = nil
+                }
+            }
+        }
+        // 照片庫界面
+        .sheet(isPresented: $showPhotoLibrary) {
+            ChatImagePickerController(image: $selectedImage, sourceType: .photoLibrary)
+                .onDisappear {
+                    if let image = selectedImage {
+                        sendImageMessage(image: image, caption: "")
+                        selectedImage = nil
+                    }
+                }
+        }
     }
     
     // 處理拖拽變化
@@ -285,70 +426,131 @@ struct ChatRoomView: View {
     
     // 訊息氣泡
     private func messageBubble(_ msg: Message, hasTail: Bool) -> some View {
-        HStack(alignment: .bottom) {
-            if msg.senderId == authViewModel.currentUser?.id {
-                Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text(msg.content)
-                        .font(.body)
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .background(
-                            LinearGradient(
-                                gradient: Gradient(colors: [Color.blue, Color.blue.opacity(0.8)]),
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 20))
-                        .contextMenu {
-                            Button("複製") {
-                                UIPasteboard.general.string = msg.content
+        // 檢查是否為圖片訊息
+        if msg.isImageMessage {
+            return AnyView(
+                HStack(alignment: .bottom) {
+                    if msg.senderId == authViewModel.currentUser?.id {
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 4) {
+                            ChatImageBubble(
+                                message: msg,
+                                isIncoming: false,
+                                maxWidth: UIScreen.main.bounds.width * 0.75
+                            ) {
+                                // 圖片加載完成後觸發滾動
+                                shouldScrollToBottom.toggle()
+                            }
+                            
+                            // 時間戳和狀態顯示
+                            if hasTail {
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(msg.timestamp, style: .time)
+                                        .font(.caption)
+                                        .foregroundColor(.gray)
+                                    
+                                    // 顯示已讀取狀態
+                                    if msg.isRead {
+                                        Text("已讀取")
+                                            .font(.caption2)
+                                            .foregroundColor(.green)
+                                    }
+                                }
                             }
                         }
-                    
-                    if hasTail {
-                        VStack(alignment: .trailing, spacing: 2) {
+                        .frame(maxWidth: UIScreen.main.bounds.width * 0.75, alignment: .trailing)
+                    } else {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ChatImageBubble(
+                                message: msg,
+                                isIncoming: true,
+                                maxWidth: UIScreen.main.bounds.width * 0.75
+                            ) {
+                                // 圖片加載完成後觸發滾動
+                                shouldScrollToBottom.toggle()
+                            }
+                            
+                            if hasTail {
+                                Text(msg.timestamp, style: .time)
+                                    .font(.caption)
+                                    .foregroundColor(.gray)
+                            }
+                        }
+                        .frame(maxWidth: UIScreen.main.bounds.width * 0.75, alignment: .leading)
+                        Spacer()
+                    }
+                }
+                .padding(.horizontal, 8)
+            )
+        }
+        
+        // 文字訊息
+        return AnyView(
+            HStack(alignment: .bottom) {
+                if msg.senderId == authViewModel.currentUser?.id {
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Text(msg.content)
+                            .font(.body)
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .background(
+                                LinearGradient(
+                                    gradient: Gradient(colors: [Color.blue, Color.blue.opacity(0.8)]),
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 20))
+                            .contextMenu {
+                                Button("複製") {
+                                    UIPasteboard.general.string = msg.content
+                                }
+                            }
+                        
+                        if hasTail {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(msg.timestamp, style: .time)
+                                    .font(.caption)
+                                    .foregroundColor(.gray)
+                                
+                                if msg.isRead {
+                                    Text("已讀取")
+                                        .font(.caption2)
+                                        .foregroundColor(.green)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: UIScreen.main.bounds.width * 0.75, alignment: .trailing)
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(msg.content)
+                            .font(.body)
+                            .foregroundColor(.primary)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .background(Color.gray.opacity(0.2))
+                            .clipShape(RoundedRectangle(cornerRadius: 20))
+                            .contextMenu {
+                                Button("複製") {
+                                    UIPasteboard.general.string = msg.content
+                                }
+                            }
+                        
+                        if hasTail {
                             Text(msg.timestamp, style: .time)
                                 .font(.caption)
                                 .foregroundColor(.gray)
-                            
-                            if msg.isRead {
-                                Text("已讀取")
-                                    .font(.caption2)
-                                    .foregroundColor(.green)
-                            }
                         }
                     }
+                    .frame(maxWidth: UIScreen.main.bounds.width * 0.75, alignment: .leading)
+                    Spacer()
                 }
-                .frame(maxWidth: UIScreen.main.bounds.width * 0.75, alignment: .trailing)
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(msg.content)
-                        .font(.body)
-                        .foregroundColor(.primary)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .background(Color.gray.opacity(0.2))
-                        .clipShape(RoundedRectangle(cornerRadius: 20))
-                        .contextMenu {
-                            Button("複製") {
-                                UIPasteboard.general.string = msg.content
-                            }
-                        }
-                    
-                    if hasTail {
-                        Text(msg.timestamp, style: .time)
-                            .font(.caption)
-                            .foregroundColor(.gray)
-                    }
-                }
-                .frame(maxWidth: UIScreen.main.bounds.width * 0.75, alignment: .leading)
-                Spacer()
             }
-        }
-        .padding(.horizontal, 8)
+            .padding(.horizontal, 8)
+        )
     }
     
     private func send() {
@@ -368,6 +570,25 @@ struct ChatRoomView: View {
         messageVM.sendMessage(chatId: chatId, text: text, senderId: userId)
         hasSentInitialMessage = true
         isTextFieldFocused = true
+    }
+    
+    // 發送圖片訊息
+    private func sendImageMessage(image: UIImage, caption: String) {
+        guard let userId = authViewModel.currentUser?.id else { return }
+        
+        messageVM.sendImageMessage(
+            chatId: chatId,
+            image: image,
+            caption: caption,
+            senderId: userId
+        )
+        
+        // 重置狀態
+        selectedImage = nil
+        // 重置狀態
+        
+        // 發送圖片表示用戶正在積極使用聊天室，標記所有訊息為已讀
+        messageVM.markMessagesAsRead(chatId: chatId, currentUserId: userId)
     }
 }
 

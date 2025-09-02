@@ -337,4 +337,151 @@ class MessageViewModel: ObservableObject {
         listenerManager.removeAllListeners(for: userId)
         cleanup()
     }
+    
+    // MARK: - 圖片訊息功能
+    
+    /// 發送圖片訊息
+    func sendImageMessage(chatId: String, image: UIImage, caption: String, senderId: String) {
+        print("🖼️ 開始發送圖片訊息 - chatId: \(chatId), caption: \(caption)")
+        
+        let db = Firestore.firestore()
+        let currentTime = Date()
+        let messageId = UUID().uuidString
+        
+        // 壓縮圖片
+        guard let imageData = CloudinaryService.shared.compressImage(image) else {
+            print("❌ 圖片壓縮失敗")
+            return
+        }
+        
+        // 先創建帶有本地路徑的訊息
+        let localPath = saveImageLocally(imageData: imageData, messageId: messageId)
+        let messageType: MessageType = caption.isEmpty ? .image : .imageWithText
+        
+        var message = Message(
+            id: messageId,
+            chatId: chatId,
+            senderId: senderId,
+            content: caption,
+            timestamp: currentTime,
+            isRead: false,
+            messageType: messageType,
+            imageLocalPath: localPath,
+            uploadStatus: .uploading
+        )
+        
+        // 計算圖片尺寸
+        message.imageSize = ImageSize(width: Double(image.size.width), height: Double(image.size.height))
+        
+        // 先保存到 Firestore（顯示上傳中狀態）
+        do {
+            try db.collection("chats").document(chatId).collection("messages").document(messageId).setData(from: message)
+            print("✅ 圖片訊息已添加到 Firestore（上傳中）")
+            
+            // 更新聊天室最後訊息
+            let lastMessageText = caption.isEmpty ? "📷 圖片" : "📷 \(caption)"
+            updateChatRoomLastMessage(chatId: chatId, message: lastMessageText, timestamp: currentTime, senderId: senderId)
+            
+            // 開始上傳到 Cloudinary
+            uploadImageToCloudinary(imageData: imageData, messageId: messageId, chatId: chatId)
+            
+        } catch {
+            print("❌ 保存圖片訊息到 Firestore 失敗: \(error)")
+        }
+    }
+    
+    
+    /// 保存圖片到本地
+    private func saveImageLocally(imageData: Data, messageId: String) -> String? {
+        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let imagePath = documentsPath.appendingPathComponent("chat_images").appendingPathComponent("\(messageId).jpg")
+        
+        do {
+            // 創建目錄（如果不存在）
+            try FileManager.default.createDirectory(at: imagePath.deletingLastPathComponent(), withIntermediateDirectories: true)
+            
+            // 保存文件
+            try imageData.write(to: imagePath)
+            print("💾 圖片已保存到本地: \(imagePath.path)")
+            return imagePath.path
+        } catch {
+            print("❌ 保存圖片到本地失敗: \(error)")
+            return nil
+        }
+    }
+    
+    /// 上傳圖片到 Cloudinary
+    private func uploadImageToCloudinary(imageData: Data, messageId: String, chatId: String) {
+        print("☁️ 開始上傳圖片到 Cloudinary...")
+        
+        let fileName = "\(chatId)_\(messageId)"
+        
+        CloudinaryService.shared.uploadImage(
+            imageData: imageData,
+            fileName: fileName,
+            folder: "chat_images"
+        ) { [weak self] result in
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let imageUrl):
+                    print("✅ Cloudinary 上傳成功: \(imageUrl)")
+                    self?.updateImageMessageUploadStatus(
+                        chatId: chatId,
+                        messageId: messageId,
+                        status: .completed,
+                        imageUrl: imageUrl
+                    )
+                    
+                case .failure(let error):
+                    print("❌ Cloudinary 上傳失敗: \(error.localizedDescription)")
+                    self?.updateImageMessageUploadStatus(
+                        chatId: chatId,
+                        messageId: messageId,
+                        status: .failed,
+                        imageUrl: nil
+                    )
+                }
+            }
+        }
+    }
+    
+    /// 更新圖片訊息的上傳狀態
+    private func updateImageMessageUploadStatus(chatId: String, messageId: String, status: ImageUploadStatus, imageUrl: String?) {
+        let db = Firestore.firestore()
+        
+        var updateData: [String: Any] = [
+            "uploadStatus": status.rawValue
+        ]
+        
+        if let imageUrl = imageUrl {
+            updateData["imageUrl"] = imageUrl
+        }
+        
+        db.collection("chats").document(chatId).collection("messages").document(messageId).updateData(updateData) { error in
+            if let error = error {
+                print("❌ 更新圖片訊息狀態失敗: \(error)")
+            } else {
+                print("✅ 圖片訊息狀態已更新: \(status)")
+            }
+        }
+    }
+    
+    /// 更新聊天室最後訊息
+    private func updateChatRoomLastMessage(chatId: String, message: String, timestamp: Date, senderId: String) {
+        let db = Firestore.firestore()
+        let updateData: [String: Any] = [
+            "lastMessage": message,
+            "lastTimestamp": timestamp,
+            "lastMessageSenderId": senderId,
+            "lastMessageIsRead": false
+        ]
+        
+        db.collection("chats").document(chatId).setData(updateData, merge: true) { error in
+            if let error = error {
+                print("❌ 更新聊天室文檔失敗: \(error)")
+            } else {
+                print("✅ 聊天室文檔更新成功")
+            }
+        }
+    }
 }
